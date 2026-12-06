@@ -1,0 +1,11 @@
+name = "apisunwinbyzeuss"
+main = "worker.js"
+compatibility_date = "2026-04-01"
+workers_dev = true
+
+[vars]
+TX_BRAND = "sun.win"
+TX_PID = "4"
+TX_KEEP = "3000"
+TX_OWNER = "@cskhzeuss9"
+TX_GAME = "SUNWIN"
