@@ -1,5 +1,5 @@
 /**
- * SUNWIN Tài Xỉu API - Cloudflare Worker
+ * SUNWIN Tài Xỉu API (Full Version)
  * Owner: @cskhzeuss9
  */
 
@@ -24,44 +24,33 @@ const CORS = {
 const OWNER = "@cskhzeuss9";
 const GAME_NAME = "SUNWIN";
 
-/* ---------------------------- STATE ---------------------------- */
-// Lưu trữ trong bộ nhớ (Isolate RAM), không dùng KV
 const S = () => (globalThis.__TX ??= {
   ws: null, connecting: null, token: null, tokenAt: 0,
   hist: new Map(), sid: null, rmT: 0, gS: null,
   connected: false, frames: 0, lastMsg: 0, lastErr: null,
-  predictions: [] // Lưu lịch sử dự đoán để đối chiếu
+  predictions: []
 });
 
-/* ----------------------------- MD5 ----------------------------- */
+/* --- MD5 & LOGIN --- */
 function md5(str) {
   const utf8 = unescape(encodeURIComponent(str));
   const bytes = [];
   for (let i = 0; i < utf8.length; i++) bytes.push(utf8.charCodeAt(i));
-  const msgLen = bytes.length;
-  const bitLen = msgLen * 8;
+  const msgLen = bytes.length, bitLen = msgLen * 8;
   bytes.push(0x80);
   while (bytes.length % 64 !== 56) bytes.push(0);
-  const hi = Math.floor(bitLen / 4294967296);
-  const lo = bitLen >>> 0;
+  const hi = Math.floor(bitLen / 4294967296), lo = bitLen >>> 0;
   for (let i = 0; i < 4; i++) bytes.push((lo >>> (8 * i)) & 0xff);
   for (let i = 0; i < 4; i++) bytes.push((hi >>> (8 * i)) & 0xff);
 
   let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
-  const S_SHIFT = [
-    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-  ];
+  const S_SHIFT = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
   const K = new Array(64).fill(0).map((_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296));
   const rotl = (x, c) => ((x << c) | (x >>> (32 - c))) >>> 0;
 
   for (let off = 0; off < bytes.length; off += 64) {
     const M = [];
-    for (let i = 0; i < 16; i++) {
-      M[i] = bytes[off + i * 4] | (bytes[off + i * 4 + 1] << 8) | (bytes[off + i * 4 + 2] << 16) | (bytes[off + i * 4 + 3] << 24);
-    }
+    for (let i = 0; i < 16; i++) M[i] = bytes[off + i * 4] | (bytes[off + i * 4 + 1] << 8) | (bytes[off + i * 4 + 2] << 16) | (bytes[off + i * 4 + 3] << 24);
     let A = a0, B = b0, C = c0, D = d0;
     for (let i = 0; i < 64; i++) {
       let F, g;
@@ -70,8 +59,7 @@ function md5(str) {
       else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
       else { F = C ^ (B | ~D); g = (7 * i) % 16; }
       F = (F + A + K[i] + M[g]) >>> 0;
-      A = D; D = C; C = B;
-      B = (B + rotl(F, S_SHIFT[i])) >>> 0;
+      A = D; D = C; C = B; B = (B + rotl(F, S_SHIFT[i])) >>> 0;
     }
     a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
   }
@@ -79,203 +67,126 @@ function md5(str) {
   return hex(a0) + hex(b0) + hex(c0) + hex(d0);
 }
 
-/* ---------------------------- LOGIN ---------------------------- */
 async function loginToken(cfg) {
   const ts = String(Date.now());
   const hash = md5(cfg.USER + cfg.PASS + cfg.PLATFORM_ID + ts + cfg.SECRET);
-  const body = {
-    command: 'loginWebHash',
-    username: cfg.USER,
-    password: cfg.PASS,
-    platformId: cfg.PLATFORM_ID,
-    advId: '', deviceId: '', hash,
-    brand: cfg.BRAND, sessionId: '', timestamp: ts,
-  };
-  const res = await fetch(cfg.API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0', Origin: 'https://web.sunwin.bike' },
-    body: JSON.stringify(body),
-  });
+  const body = { command: 'loginWebHash', username: cfg.USER, password: cfg.PASS, platformId: cfg.PLATFORM_ID, advId: '', deviceId: '', hash, brand: cfg.BRAND, sessionId: '', timestamp: ts };
+  const res = await fetch(cfg.API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0', Origin: 'https://web.sunwin.bike' }, body: JSON.stringify(body) });
   const txt = await res.text();
   let json;
-  try { json = JSON.parse(txt); } catch { throw new Error('login: bad json ' + txt.slice(0, 120)); }
+  try { json = JSON.parse(txt); } catch { throw new Error('login: bad json'); }
   const d = json && json.data;
-  if (!d || !d.wsToken) throw new Error('login fail: ' + JSON.stringify(json).slice(0, 160));
-  const s = S();
-  s.token = d.wsToken;
-  s.tokenAt = Date.now();
-  s.info = { signature: d.signature, wsToken: d.wsToken };
+  if (!d || !d.wsToken) throw new Error('login fail');
+  const s = S(); s.token = d.wsToken; s.tokenAt = Date.now(); s.info = { signature: d.signature, wsToken: d.wsToken };
   return d;
 }
 
-/* --------------------------- INGEST ---------------------------- */
+/* --- INGEST & SHAPE --- */
 const isBao = (d1, d2, d3) => d1 === d2 && d2 === d3;
 const totalOf = (d1, d2, d3) => d1 + d2 + d3;
-const resultOf = (d1, d2, d3) => {
-  const t = totalOf(d1, d2, d3);
-  if (isBao(d1, d2, d3)) return 'BÃO';
-  return t >= 12 ? 'TÀI' : 'XỈU';
-};
+const resultOf = (d1, d2, d3) => isBao(d1, d2, d3) ? 'BÃO' : (totalOf(d1, d2, d3) >= 12 ? 'TÀI' : 'XỈU');
 
 function ingest(o) {
-  const s = S();
-  s.frames++;
-  s.lastMsg = Date.now();
+  const s = S(); s.frames++; s.lastMsg = Date.now();
 
-  // Xử lý cmd 1005 (lịch sử) hoặc 1004 (kết quả mới)
-  if (o.htr || (o.d1 && o.d2 && o.d3)) {
-    const items = o.htr ? o.htr : [{ sid: o.sid || s.sid + 1, d1: o.d1, d2: o.d2, d3: o.d3 }];
+  if (o.htr) {
+    for (const r of o.htr) { const sid = Number(r.sid); if (sid) s.hist.set(sid, { sid, d1: Number(r.d1), d2: Number(r.d2), d3: Number(r.d3) }); }
+    if (s.hist.size > 2000) { const keys = [...s.hist.keys()].sort((a, b) => a - b); for (const k of keys.slice(0, s.hist.size - 2000)) s.hist.delete(k); }
+  } else if (o.d1 && o.d2 && o.d3 && o.sid) {
+    s.hist.set(Number(o.sid), { sid: Number(o.sid), d1: Number(o.d1), d2: Number(o.d2), d3: Number(o.d3) });
     
-    for (const r of items) {
-      const sid = Number(r.sid);
-      if (!sid) continue;
-      
-      // Nếu là kết quả mới (1004), đối chiếu với dự đoán
-      if (o.d1 && !s.hist.has(sid)) {
-        const pred = s.predictions.find(p => p.phien === sid && !p.resolved);
-        if (pred) {
-          const total = totalOf(Number(o.d1), Number(o.d2), Number(o.d3));
-          const kq = resultOf(Number(o.d1), Number(o.d2), Number(o.d3));
-          const txKQ = kq === 'TÀI' || (kq === 'BÃO' && total >= 12) ? 'TÀI' : 'XỈU';
-          pred.ket_qua = txKQ;
-          pred.resolved = true;
-        }
-      }
-      
-      s.hist.set(sid, { sid, d1: Number(r.d1), d2: Number(r.d2), d3: Number(r.d3) });
-    }
-    
-    if (s.hist.size > 3000) {
-      const keys = [...s.hist.keys()].sort((a, b) => a - b);
-      for (const k of keys.slice(0, s.hist.size - 3000)) s.hist.delete(k);
+    // Cập nhật kết quả vào lịch sử dự đoán (Thống kê đúng sai)
+    const pred = s.predictions.find(p => p.phien === Number(o.sid) && !p.resolved);
+    if (pred) {
+      const total = totalOf(Number(o.d1), Number(o.d2), Number(o.d3));
+      pred.ket_qua = resultOf(Number(o.d1), Number(o.d2), Number(o.d3)) === 'BÃO' ? (total >= 12 ? 'TÀI' : 'XỈU') : resultOf(Number(o.d1), Number(o.d2), Number(o.d3));
+      pred.resolved = true;
     }
   }
-  
+
   if (o.sid != null) s.sid = Number(o.sid);
   if (o.rmT != null) s.rmT = Number(o.rmT);
   if (o.gS != null) s.gS = o.gS;
 }
 
-function histArr() {
-  return [...S().hist.values()].sort((a, b) => a.sid - b.sid);
-}
+function histArr() { return [...S().hist.values()].sort((a, b) => a.sid - b.sid); }
 
 function shape(r) {
-  const { d1, d2, d3, sid } = r;
-  const total = totalOf(d1, d2, d3);
-  const res = resultOf(d1, d2, d3);
-  return { phien: sid, xuc_xac: [d1, d2, d3], tong: total, ket_qua: res, tai_xiu: res === 'BÃO' ? (total >= 12 ? 'TÀI' : 'XỈU') : res, chan_le: total % 2 === 0 ? 'CHẴN' : 'LẺ', bao: res === 'BÃO' };
+  const total = totalOf(r.d1, r.d2, r.d3);
+  const res = resultOf(r.d1, r.d2, r.d3);
+  return { phien: r.sid, xuc_xac: [r.d1, r.d2, r.d3], tong: total, ket_qua: res, tai_xiu: res === 'BÃO' ? (total >= 12 ? 'TÀI' : 'XỈU') : res, chan_le: total % 2 === 0 ? 'CHẴN' : 'LẺ' };
 }
 
-/* --------------------------- PREDICT --------------------------- */
+/* --- PREDICT --- */
 function predict() {
   const arr = histArr();
   if (arr.length < 3) return null;
   const s = S();
   const seq = arr.map((r) => shape(r).tai_xiu);
   const last = seq[seq.length - 1];
-
   let streak = 1;
   for (let i = seq.length - 2; i >= 0 && seq[i] === last; i--) streak++;
 
-  const win = seq.slice(-30);
   let cau = `${streak} tay ${last}`;
   let patternType = 'bam';
   let alt = 0;
-  for (let i = win.length - 1; i > 0; i--) { if (win[i] !== win[i - 1]) alt++; else break; }
+  for (let i = seq.length - 2; i > 0; i--) { if (seq[i] !== seq[i - 1]) alt++; else break; }
 
   if (streak >= 3) { patternType = 'bet'; cau = `bệt ${last} ${streak} tay`; }
-  else if (alt >= 5) { patternType = '1-1'; cau = `cầu 1-1 (so le ${alt} nhịp)`; }
-  else if (streak === 2) { patternType = '2-2'; cau = `cầu 2-2 · ${last} 2 tay`; }
-  else { patternType = 'bam'; cau = `${streak} tay ${last}`; }
+  else if (alt >= 5) { patternType = '1-1'; cau = `cầu 1-1`; }
+  else if (streak === 2) { patternType = '2-2'; cau = `cầu 2-2`; }
 
   const du_doan = streak >= 3 ? (last === 'TÀI' ? 'XỈU' : 'TÀI') : last;
-  const freq = seq.slice(-100).filter((x) => x === last).length / Math.min(100, seq.length);
-  let conf = 51 + Math.min(streak, 6) * 1.8;
-  conf += (Math.abs(freq - 0.5) * 12);
-  if (patternType === '1-1') conf += 3;
-  conf = Math.min(66, Math.max(50, conf));
+  let conf = 51 + Math.min(streak, 6) * 1.8; if (patternType === '1-1') conf += 3; conf = Math.min(66, Math.max(50, conf));
 
   const phienTiepTheo = arr[arr.length - 1].sid + 1;
-  
-  // Lưu dự đoán vào lịch sử (nếu chưa lưu)
   if (!s.predictions.find(p => p.phien === phienTiepTheo)) {
     s.predictions.push({ phien: phienTiepTheo, du_doan, ket_qua: null, resolved: false });
-    if (s.predictions.length > 100) s.predictions.shift(); // Giới hạn 100 dự đoán
+    if (s.predictions.length > 100) s.predictions.shift();
   }
 
-  return {
-    phien_tiep_theo: phienTiepTheo,
-    du_doan,
-    do_tin_cay: Math.round(conf * 10) / 10,
-    cau_: cau,
-    phien_hien_tai: s.sid,
-    chi_tiet: { pattern: patternType, streak, last10: seq.slice(-10).join(''), luat: 'bệt >= 3 → bẻ · còn lại → bám' }
-  };
+  return { phien_tiep_theo: phienTiepTheo, du_doan, do_tin_cay: Math.round(conf * 10) / 10, cau_: cau, phien_hien_tai: s.sid, chi_tiet: { pattern: patternType, streak } };
 }
 
-/* ---------------------------- SOCKET --------------------------- */
+/* --- SOCKET --- */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function connect(cfg) {
   const s = S();
   if (!s.token || Date.now() - s.tokenAt > 9 * 60 * 1000) await loginToken(cfg);
-
-  const url = `${cfg.WS_URL}?token=${s.token}`;
-  const ws = new WebSocket(url);
+  const ws = new WebSocket(`${cfg.WS_URL}?token=${s.token}`);
   s.ws = ws;
 
   await new Promise((resolve, reject) => {
-    const to = setTimeout(() => reject(new Error('ws open timeout')), 9000);
+    const to = setTimeout(() => reject(new Error('ws timeout')), 9000);
     ws.addEventListener('open', () => { clearTimeout(to); resolve(); });
-    ws.addEventListener('error', (e) => { clearTimeout(to); reject(new Error('ws error: ' + (e.message || 'unknown'))); });
+    ws.addEventListener('error', () => { clearTimeout(to); reject(new Error('ws error')); });
   });
 
-  s.connected = true;
-  s.lastErr = null;
-
-  try {
-    ws.send(JSON.stringify([1, 'MiniGame', cfg.USER, cfg.PASS, { info: s.info, signature: s.info.signature, pid: 4 }]));
-  } catch (e) { s.lastErr = 'send login: ' + e.message; }
-
-  const ask = () => {
-    try {
-      if (ws.readyState === 1) { ws.send(JSON.stringify([6, 'MiniGame', 'taixiuPlugin', { cmd: 1005 }])); s.polls++; }
-    } catch (e) {}
-  };
+  s.connected = true; s.lastErr = null;
+  try { ws.send(JSON.stringify([1, 'MiniGame', cfg.USER, cfg.PASS, { info: s.info, signature: s.info.signature, pid: 4 }])); } catch (e) {}
+  const ask = () => { try { if (ws.readyState === 1) ws.send(JSON.stringify([6, 'MiniGame', 'taixiuPlugin', { cmd: 1005 }])); } catch (e) {} };
   setTimeout(ask, 700);
-  const iv = setInterval(ask, 5000);
-  s.iv = iv;
+  s.iv = setInterval(ask, 5000);
 
   ws.addEventListener('message', (ev) => {
-    let j;
-    try { j = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data)); } catch { return; }
-    const o = j && j[1];
-    if (o && typeof o === 'object') ingest(o);
+    try { const j = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data)); const o = j && j[1]; if (o && typeof o === 'object') ingest(o); } catch (e) {}
   });
 
-  const dead = () => {
-    s.connected = false;
-    try { clearInterval(iv); } catch {}
-    setTimeout(() => { connect(cfg).catch((e) => { S().lastErr = 'reconnect: ' + e.message; }); }, 3000);
-  };
+  const dead = () => { s.connected = false; clearInterval(s.iv); setTimeout(() => { connect(cfg).catch(() => {}); }, 3000); };
   ws.addEventListener('close', dead);
-  ws.addEventListener('error', () => { S().lastErr = 'ws runtime error'; });
-
-  return true;
+  ws.addEventListener('error', () => { s.lastErr = 'ws error'; });
 }
 
 async function ensureConnected(cfg) {
   const s = S();
   if (s.ws && s.connected && s.ws.readyState === 1) return true;
   if (s.connecting) return s.connecting;
-  s.connecting = connect(cfg)
-    .catch((e) => { s.lastErr = String(e.message || e); return false; })
-    .finally(() => { s.connecting = null; });
+  s.connecting = connect(cfg).catch((e) => { s.lastErr = String(e.message); return false; }).finally(() => { s.connecting = null; });
   return s.connecting;
 }
 
-/* ---------------------------- ROUTER --------------------------- */
+/* --- ROUTER --- */
 const json = (obj, status = 200) => new Response(JSON.stringify(obj, null, 2), { status, headers: CORS });
 
 export default {
@@ -284,28 +195,9 @@ export default {
       const url = new URL(request.url);
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
 
-      const cfg = {
-        ...CFG,
-        USER: (env && env.TX_USER) || url.searchParams.get('user') || CFG.USER,
-        PASS: (env && env.TX_PASS) || url.searchParams.get('pass') || CFG.PASS,
-        BRAND: (env && env.TX_BRAND) || CFG.BRAND,
-        PLATFORM_ID: Number((env && env.TX_PID) || CFG.PLATFORM_ID),
-      };
-
-      const qt = url.searchParams.get('token');
-      if (qt) { const s = S(); s.token = qt; s.tokenAt = Date.now(); s.info = { signature: '', wsToken: qt }; }
-
-      // Route mặc định
-      if (url.pathname === '/') {
-        return json({
-          ok: true, owner: OWNER, game: GAME_NAME,
-          endpoints: ['/health', '/predict', '/history?limit=30', '/thongkedungsai', '/stats']
-        });
-      }
-
+      const cfg = { ...CFG, USER: (env && env.TX_USER) || url.searchParams.get('user') || CFG.USER, PASS: (env && env.TX_PASS) || url.searchParams.get('pass') || CFG.PASS };
       const s = S();
 
-      // Đảm bảo kết nối (chỉ gọi khi cần)
       if (s.hist.size === 0) {
         await ensureConnected(cfg);
         const t0 = Date.now();
@@ -314,21 +206,14 @@ export default {
         ensureConnected(cfg);
       }
 
-      if (url.pathname === '/health') {
-        return json({
-          ok: s.hist.size > 0, owner: OWNER, game: GAME_NAME,
-          socket: s.connected ? 'CONNECTED' : 'DISCONNECTED',
-          token: s.token ? s.token.slice(0, 18) + '…' : null,
-          phien_dang_mo: s.sid, giay_con_lai: Math.max(0, Math.round(s.rmT / 1000)),
-          tong_ky: s.hist.size, frames: s.frames, polls: s.polls, last_err: s.lastErr
-        });
-      }
+      if (url.pathname === '/') return json({ ok: true, owner: OWNER, game: GAME_NAME, endpoints: ['/health', '/history?limit=30', '/predict', '/thongkedungsai'] });
+
+      if (url.pathname === '/health') return json({ ok: s.hist.size > 0, owner: OWNER, game: GAME_NAME, socket: s.connected ? 'CONNECTED' : 'DISCONNECTED', phien_dang_mo: s.sid, giay_con_lai: Math.max(0, Math.round(s.rmT / 1000)), tong_ky: s.hist.size });
 
       if (url.pathname === '/history') {
-        const limit = Math.min(2000, Math.max(1, Number(url.searchParams.get('limit') || 30)));
-        const arr = histArr();
-        const out = arr.slice(-limit).map(shape);
-        return json({ ok: out.length > 0, owner: OWNER, game: GAME_NAME, phien_dang_mo: s.sid, history: out });
+        const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit') || 30)));
+        const out = histArr().slice(-limit).map(shape).reverse(); // Mới nhất lên đầu
+        return json({ ok: out.length > 0, owner: OWNER, game: GAME_NAME, phien_dang_mo: s.sid, giay_con_lai: Math.max(0, Math.round(s.rmT / 1000)), history: out });
       }
 
       if (url.pathname === '/predict') {
@@ -338,41 +223,22 @@ export default {
       }
 
       if (url.pathname === '/thongkedungsai') {
-        // Lấy lịch sử dự đoán đã lưu
         const preds = s.predictions || [];
         let win = 0, loss = 0;
         const details = preds.map((p, idx) => {
           let status = '⏳';
           if (p.resolved) {
             status = p.du_doan === p.ket_qua ? '✅' : '❌';
-            if (p.du_doan === p.ket_qua) win++;
-            else loss++;
+            if (p.du_doan === p.ket_qua) win++; else loss++;
           }
-          return {
-            '#': idx + 1, phien: p.phien, du_doan: p.du_doan, ket_qua: p.ket_qua || '---', trang_thai: status
-          };
+          return { '#': idx + 1, phien: p.phien, du_doan: p.du_doan, ket_qua: p.ket_qua || '---', trang_thai: status };
         });
         return json({ ok: true, owner: OWNER, game: GAME_NAME, win, loss, details });
-      }
-
-      if (url.pathname === '/stats') {
-        const limit = Math.min(2000, Math.max(10, Number(url.searchParams.get('limit') || 300)));
-        const arr = histArr().slice(-limit).map(shape);
-        const cnt = { TÀI: 0, XỈU: 0, 'BÃO': 0 };
-        const chanle = { 'CHẴN': 0, 'LẺ': 0 };
-        for (const r of arr) { cnt[r.ket_qua]++; chanle[r.chan_le]++; }
-        return json({
-          ok: true, owner: OWNER, game: GAME_NAME,
-          so_ky: arr.length,
-          thong_ke: cnt,
-          chan_le: chanle
-        });
       }
 
       return json({ ok: false, error: 'not found', owner: OWNER, game: GAME_NAME }, 404);
 
     } catch (error) {
-      // Bọc try/catch tổng để tránh Error 1101
       return json({ ok: false, error: error.message || 'Internal Server Error', owner: OWNER, game: GAME_NAME }, 500);
     }
   }
