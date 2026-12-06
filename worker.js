@@ -99,7 +99,8 @@ function ingest(o) {
     const pred = s.predictions.find(p => p.phien === Number(o.sid) && !p.resolved);
     if (pred) {
       const total = totalOf(Number(o.d1), Number(o.d2), Number(o.d3));
-      pred.ket_qua = resultOf(Number(o.d1), Number(o.d2), Number(o.d3)) === 'BÃO' ? (total >= 12 ? 'TÀI' : 'XỈU') : resultOf(Number(o.d1), Number(o.d2), Number(o.d3));
+      const kq = resultOf(Number(o.d1), Number(o.d2), Number(o.d3));
+      pred.ket_qua = kq === 'BÃO' ? (total >= 12 ? 'TÀI' : 'XỈU') : kq;
       pred.resolved = true;
     }
   }
