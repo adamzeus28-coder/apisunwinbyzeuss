@@ -1,5 +1,5 @@
 /**
- * SUNWIN Tài Xỉu API (Full Version)
+ * SUNWIN Tài Xỉu API (Full Realtime Sync)
  * Owner: @cskhzeuss9
  */
 
@@ -187,6 +187,17 @@ async function ensureConnected(cfg) {
   return s.connecting;
 }
 
+// Hàm chờ phiên mới (cực kỳ quan trọng để fix lỗi kẹt phiên)
+async function waitForUpdate(prevSid, timeoutMs = 2500) {
+  const s = S();
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    if (s.sid && s.sid > prevSid) return true;
+    await sleep(200);
+  }
+  return false;
+}
+
 /* --- ROUTER --- */
 const json = (obj, status = 200) => new Response(JSON.stringify(obj, null, 2), { status, headers: CORS });
 
@@ -212,12 +223,22 @@ export default {
       if (url.pathname === '/health') return json({ ok: s.hist.size > 0, owner: OWNER, game: GAME_NAME, socket: s.connected ? 'CONNECTED' : 'DISCONNECTED', phien_dang_mo: s.sid, giay_con_lai: Math.max(0, Math.round(s.rmT / 1000)), tong_ky: s.hist.size });
 
       if (url.pathname === '/history') {
+        // Chờ cập nhật phiên mới
+        const arr = histArr();
+        const lastSid = arr.length ? arr[arr.length - 1].sid : 0;
+        await waitForUpdate(lastSid, 2000);
+
         const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit') || 30)));
-        const out = histArr().slice(-limit).map(shape).reverse(); // Mới nhất lên đầu
+        const out = histArr().slice(-limit).map(shape).reverse();
         return json({ ok: out.length > 0, owner: OWNER, game: GAME_NAME, phien_dang_mo: s.sid, giay_con_lai: Math.max(0, Math.round(s.rmT / 1000)), history: out });
       }
 
       if (url.pathname === '/predict') {
+        // Chờ cập nhật phiên mới
+        const arr = histArr();
+        const lastSid = arr.length ? arr[arr.length - 1].sid : 0;
+        await waitForUpdate(lastSid, 2000);
+
         const p = predict();
         if (!p) return json({ ok: false, error: 'chưa đủ dữ liệu', owner: OWNER, game: GAME_NAME }, 503);
         return json({ ok: true, owner: OWNER, game: GAME_NAME, ...p });
