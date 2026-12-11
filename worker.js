@@ -1,5 +1,5 @@
 /**
- * SUNWIN Tài Xỉu API (Full Realtime Sync)
+ * SUNWIN Tài Xỉu API (Full Realtime Sync - FIXED)
  * Owner: @cskhzeuss9
  */
 
@@ -28,7 +28,7 @@ const S = () => (globalThis.__TX ??= {
   ws: null, connecting: null, token: null, tokenAt: 0,
   hist: new Map(), sid: null, rmT: 0, gS: null,
   connected: false, frames: 0, lastMsg: 0, lastErr: null,
-  predictions: []
+  predictions: [], lastReconnectAt: 0, askTimer: null
 });
 
 /* --- MD5 & LOGIN --- */
@@ -168,13 +168,23 @@ async function connect(cfg) {
   try { ws.send(JSON.stringify([1, 'MiniGame', cfg.USER, cfg.PASS, { info: s.info, signature: s.info.signature, pid: 4 }])); } catch (e) {}
   const ask = () => { try { if (ws.readyState === 1) ws.send(JSON.stringify([6, 'MiniGame', 'taixiuPlugin', { cmd: 1005 }])); } catch (e) {} };
   setTimeout(ask, 700);
-  s.iv = setInterval(ask, 5000);
+  clearInterval(s.iv);
+  s.iv = setInterval(ask, 3000); // 3s thay vì 5s để realtime hơn
 
   ws.addEventListener('message', (ev) => {
     try { const j = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data)); const o = j && j[1]; if (o && typeof o === 'object') ingest(o); } catch (e) {}
   });
 
-  const dead = () => { s.connected = false; clearInterval(s.iv); setTimeout(() => { connect(cfg).catch(() => {}); }, 3000); };
+  const dead = () => {
+    if (s.ws !== ws) return; // tránh socket cũ reconnect đè socket mới
+    s.connected = false;
+    clearInterval(s.iv);
+    // throttle reconnect: không quá nhanh
+    const now = Date.now();
+    const delay = now - s.lastReconnectAt < 2000 ? 3000 : 1000;
+    s.lastReconnectAt = now;
+    setTimeout(() => { connect(cfg).catch(() => {}); }, delay);
+  };
   ws.addEventListener('close', dead);
   ws.addEventListener('error', () => { s.lastErr = 'ws error'; });
 }
@@ -193,7 +203,9 @@ async function waitForUpdate(prevSid, timeoutMs = 2500) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeoutMs) {
     if (s.sid && s.sid > prevSid) return true;
-    await sleep(200);
+    // nếu socket chết giữa chừng thì cố kết nối lại luôn
+    if (!s.connected) { ensureConnected(CFG).catch(()=>{}); }
+    await sleep(150);
   }
   return false;
 }
@@ -210,20 +222,27 @@ export default {
       const cfg = { ...CFG, USER: (env && env.TX_USER) || url.searchParams.get('user') || CFG.USER, PASS: (env && env.TX_PASS) || url.searchParams.get('pass') || CFG.PASS };
       const s = S();
 
+      // Kết nối lần đầu
       if (s.hist.size === 0) {
         await ensureConnected(cfg);
         const t0 = Date.now();
         while (s.hist.size === 0 && Date.now() - t0 < 7000) await sleep(250);
       } else {
-        ensureConnected(cfg);
+        // Luôn ensure connection mỗi request - realtime
+        ensureConnected(cfg).catch(()=>{});
+      }
+
+      // Nếu socket đã chết quá lâu (lastMsg > 30s) thì reconnect
+      if (s.lastMsg && Date.now() - s.lastMsg > 30000) {
+        s.connected = false;
+        ensureConnected(cfg).catch(()=>{});
       }
 
       if (url.pathname === '/') return json({ ok: true, owner: OWNER, game: GAME_NAME, endpoints: ['/health', '/history?limit=30', '/predict', '/thongkedungsai'] });
 
-      if (url.pathname === '/health') return json({ ok: s.hist.size > 0, owner: OWNER, game: GAME_NAME, socket: s.connected ? 'CONNECTED' : 'DISCONNECTED', phien_dang_mo: s.sid, giay_con_lai: Math.max(0, Math.round(s.rmT / 1000)), tong_ky: s.hist.size });
+      if (url.pathname === '/health') return json({ ok: s.hist.size > 0, owner: OWNER, game: GAME_NAME, socket: s.connected ? 'CONNECTED' : 'DISCONNECTED', phien_dang_mo: s.sid, giay_con_lai: Math.max(0, Math.round(s.rmT / 1000)), tong_ky: s.hist.size, frames: s.frames, last_msg_ago_ms: s.lastMsg ? Date.now() - s.lastMsg : null });
 
       if (url.pathname === '/history') {
-        // Chờ cập nhật phiên mới
         const arr = histArr();
         const lastSid = arr.length ? arr[arr.length - 1].sid : 0;
         await waitForUpdate(lastSid, 2000);
@@ -234,7 +253,6 @@ export default {
       }
 
       if (url.pathname === '/predict') {
-        // Chờ cập nhật phiên mới
         const arr = histArr();
         const lastSid = arr.length ? arr[arr.length - 1].sid : 0;
         await waitForUpdate(lastSid, 2000);
