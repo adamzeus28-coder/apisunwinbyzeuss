@@ -771,13 +771,6 @@ export default {
           owner: OWNER,
           game: GAME_NAME,
           message: 'Vui lòng xác minh token để truy cập!',
-          usage: {
-            predict: '/predict/token=TOKEN_CUA_BAN',
-            history: '/history/token=TOKEN_CUA_BAN',
-            thongkedungsai: '/thongkedungsai/token=TOKEN_CUA_BAN',
-            health: '/health/token=TOKEN_CUA_BAN',
-            admin: '/admin/taotoken',
-          },
         });
       }
 
